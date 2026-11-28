@@ -1,9 +1,13 @@
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.endpoints import router as api_router
 from app.core.config import get_settings
 from app.core.database import engine
+from app.schemas.common import ErrorResponse
 
 settings = get_settings()
 app = FastAPI(
@@ -20,6 +24,50 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    codes = {
+        400: "BAD_REQUEST",
+        401: "AUTHENTICATION_REQUIRED",
+        403: "PERMISSION_DENIED",
+        404: "RESOURCE_NOT_FOUND",
+        409: "RESOURCE_CONFLICT",
+        422: "VALIDATION_ERROR",
+        503: "SERVICE_UNAVAILABLE",
+    }
+    if isinstance(exc.detail, str):
+        message = exc.detail
+        details: dict | list = {}
+    else:
+        message = "Request failed"
+        details = exc.detail if isinstance(exc.detail, (dict, list)) else {}
+    body = ErrorResponse(
+        message=message,
+        error={"code": codes.get(exc.status_code, "REQUEST_FAILED"), "details": details},
+    )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=body.model_dump(mode="json"),
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    details = [
+        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    body = ErrorResponse(
+        message="Request validation failed",
+        error={"code": "VALIDATION_ERROR", "details": details},
+    )
+    return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
 
 
 @app.middleware("http")

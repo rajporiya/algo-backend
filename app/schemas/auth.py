@@ -32,4 +32,4 @@ class UserResponse(BaseModel):
     full_name: str
     is_active: bool
     is_blocked: bool
-    roles: list[str] = []
+    roles: list[str] = Field(default_factory=list)

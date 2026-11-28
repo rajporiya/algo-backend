@@ -19,6 +19,9 @@ algorithmic trading platform.
 ## Local Setup
 
 1. Copy `.env.example` to `.env` and replace all secrets.
+   Keep the local `DATABASE_URL` host as `localhost`; `DATABASE_URL_DOCKER`
+   must use the Compose service host `postgres`. If a password contains URL
+   reserved characters, percent-encode it in both database URLs.
 2. Start PostgreSQL:
 
    ```powers
@@ -37,17 +40,15 @@ algorithmic trading platform.
    alembic upgrade head
    ```
 
-5. Seed roles:
-
-   ```powers
-   python scripts/seed_roles.py
-   ```
-
-6. Start the API:
+5. Start the API:
 
    ```powers
    uvicorn app.main:app --reload
    ```
+
+For the full containerized stack, run `docker compose up --build` after
+configuring `.env`. The role-seeding migration creates the core roles and
+assigns the normal-user role to existing users who have no role.
 
 ## Development Checks
 
