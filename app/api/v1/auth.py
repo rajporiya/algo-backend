@@ -1,0 +1,117 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.v1.dependencies import get_current_user
+from app.core.database import get_db
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    hash_password,
+    hash_token,
+    verify_password,
+)
+from app.core.config import get_settings
+from app.models.user import RefreshToken, Role, User
+from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse, UserResponse
+
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+settings = get_settings()
+
+
+def issue_tokens(db: Session, user: User) -> TokenResponse:
+    raw_refresh = create_refresh_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_refresh),
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+    return TokenResponse(
+        access_token=create_access_token(user.id),
+        refresh_token=raw_refresh,
+    )
+
+
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> UserResponse:
+    existing = db.scalar(select(User).where(User.email == str(payload.email)))
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    normal_role = db.scalar(select(Role).where(Role.name == "normal_user"))
+    user = User(
+        email=str(payload.email),
+        full_name=payload.full_name,
+        password_hash=hash_password(payload.password),
+    )
+    if normal_role:
+        user.roles = [normal_role]
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return UserResponse.model_validate({**user.__dict__, "roles": list(user.role_names)})
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    user = db.scalar(select(User).where(User.email == str(payload.email)))
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not user.is_active or user.is_blocked:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account unavailable")
+    return issue_tokens(db, user)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    old_hash = hash_token(payload.refresh_token)
+    stored = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == old_hash))
+    now = datetime.now(timezone.utc)
+
+    if not stored:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    expires_at = stored.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if stored.revoked_at is not None or expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token revoked or expired")
+
+    user = db.get(User, stored.user_id)
+    if not user or not user.is_active or user.is_blocked:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable")
+
+    raw_refresh = create_refresh_token()
+    new_hash = hash_token(raw_refresh)
+    stored.revoked_at = now
+    stored.replaced_by_hash = new_hash
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=new_hash,
+            expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+        )
+    )
+    db.commit()
+    return TokenResponse(access_token=create_access_token(user.id), refresh_token=raw_refresh)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(payload: RefreshRequest, db: Session = Depends(get_db)) -> None:
+    stored = db.scalar(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_token(payload.refresh_token))
+    )
+    if stored:
+        stored.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+
+
+@router.get("/me", response_model=UserResponse)
+def me(user: User = Depends(get_current_user)) -> UserResponse:
+    return UserResponse.model_validate({**user.__dict__, "roles": list(user.role_names)})
