@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
+
 from app.core.database import Base, SessionLocal, engine
 from app.main import app
 from app.models.user import Role
-
 
 client = TestClient(app)
 

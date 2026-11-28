@@ -1,13 +1,12 @@
-from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from jose import jwt
 from passlib.context import CryptContext
 
 from app.core.config import get_settings
-
 
 settings = get_settings()
 password_context = CryptContext(

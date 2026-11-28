@@ -9,7 +9,6 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.user import User
 
-
 settings = get_settings()
 
 
@@ -31,14 +30,18 @@ def get_current_user(
 
     user = db.get(User, user_id)
     if not user or not user.is_active or user.is_blocked:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or blocked account")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or blocked account"
+        )
     return user
 
 
 def require_role(*allowed_roles: str):
     def dependency(user: User = Depends(get_current_user)) -> User:
         if not set(allowed_roles).intersection(user.role_names):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+            )
         return user
 
     return dependency

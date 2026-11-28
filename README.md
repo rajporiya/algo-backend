@@ -49,6 +49,23 @@ algorithmic trading platform.
    uvicorn app.main:app --reload
    ```
 
+## Development Checks
+
+Install the development tools and enable the local Git hooks:
+
+```powershell
+pip install -r requirements-dev.txt
+pre-commit install
+```
+
+The pre-commit hook runs Ruff linting, Ruff formatting, and the pytest suite.
+Tests use a temporary SQLite database and do not modify the project `test.db`.
+Run the same checks manually with:
+
+```powershell
+pre-commit run --all-files
+```
+
 ## API
 
 - Swagger UI: `http://localhost:8000/docs`

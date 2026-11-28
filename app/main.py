@@ -1,11 +1,9 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from app.api.endpoints import router as api_router
 from app.core.config import get_settings
 from app.core.database import engine
-
 
 settings = get_settings()
 app = FastAPI(
