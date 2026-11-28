@@ -48,4 +48,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Keep seeded roles because user assignments may depend on them.
     pass

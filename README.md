@@ -60,8 +60,10 @@ pre-commit install
 ```
 
 The pre-commit hook runs Ruff linting, Ruff formatting, and the pytest suite.
-Tests use a temporary SQLite database and do not modify the project `test.db`.
-Run the same checks manually with:
+Local tests use a temporary SQLite database and do not modify the project
+`test.db`. Set `TEST_DATABASE_URL` to run the suite against PostgreSQL; CI does
+this and also checks migrations and concurrent token refresh. Run the checks
+manually with:
 
 ```powershell
 pre-commit run --all-files
