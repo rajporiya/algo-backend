@@ -21,7 +21,7 @@ def teardown_function() -> None:
 
 def test_register_login_refresh_me() -> None:
     register_response = client.post(
-        "/api/v1/auth/register",
+        "/auth/register",
         json={
             "email": "trader@example.com",
             "full_name": "Test Trader",
@@ -31,7 +31,7 @@ def test_register_login_refresh_me() -> None:
     assert register_response.status_code == 201
 
     login_response = client.post(
-        "/api/v1/auth/login",
+        "/auth/login",
         json={
             "email": "trader@example.com",
             "password": "A-secure-password-123",
@@ -41,14 +41,14 @@ def test_register_login_refresh_me() -> None:
     tokens = login_response.json()
 
     refresh_response = client.post(
-        "/api/v1/auth/refresh",
+        "/auth/refresh",
         json={"refresh_token": tokens["refresh_token"]},
     )
     assert refresh_response.status_code == 200
     refreshed = refresh_response.json()
 
     me_response = client.get(
-        "/api/v1/auth/me",
+        "/auth/me",
         headers={"Authorization": f"Bearer {refreshed['access_token']}"},
     )
     assert me_response.status_code == 200
@@ -57,7 +57,11 @@ def test_register_login_refresh_me() -> None:
 
 def test_invalid_login_is_rejected() -> None:
     response = client.post(
-        "/api/v1/auth/login",
+        "/auth/login",
         json={"email": "missing@example.com", "password": "wrong-password"},
     )
     assert response.status_code == 401
+
+
+def test_routes_do_not_use_an_api_prefix() -> None:
+    assert all(not path.startswith("/api") for path in app.openapi()["paths"])

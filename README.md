@@ -5,7 +5,7 @@ algorithmic trading platform.
 
 ## Implemented
 
-- FastAPI application and versioned API router
+- FastAPI application with clean, unversioned API routes
 - SQLAlchemy 2.0 database setup
 - Alembic migration for authentication tables
 - Normal, sub-admin, and super-admin role models
@@ -54,7 +54,7 @@ algorithmic trading platform.
 - Swagger UI: `http://localhost:8000/docs`
 - Health: `GET /health`
 - Readiness: `GET /ready`
-- Authentication: `/api/v1/auth/*`
+- Authentication: `/auth/*`
 
 ## Remaining Work
 

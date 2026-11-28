@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1.router import router as api_v1_router
+from app.api.endpoints import router as api_router
 from app.core.config import get_settings
 from app.core.database import engine
 
@@ -53,4 +53,4 @@ def ready() -> dict:
     }
 
 
-app.include_router(api_v1_router, prefix=settings.api_v1_prefix)
+app.include_router(api_router)

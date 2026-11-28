@@ -13,7 +13,6 @@ class Settings(BaseSettings):
 
     app_name: str = "Algorithmic Trading Platform"
     environment: str = "development"
-    api_v1_prefix: str = "/api/v1"
     database_url: str
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
