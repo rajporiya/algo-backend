@@ -82,3 +82,28 @@ The broker adapters, strategy engine, backtesting, live execution, risk system,
 administration APIs, PostgreSQL job queue, notifications, audit logs, and comprehensive
 tests are not yet implemented. Live trading must remain disabled until broker
 sandbox testing and reconciliation controls are completed.
+
+## Broker Connection and Copy Trading
+
+- `POST /brokers/accounts` connects a client's broker account (credentials are stored
+  encrypted). `GET /brokers/supported` lists brokers and the credentials each needs.
+- Adapters live in `app/brokers/` (Angel One, Dhan, and a paper simulator). To add a
+  broker, subclass `BaseBroker` and register it in `app/brokers/registry.py`.
+- An admin creates a strategy, clients subscribe with a quantity multiplier, and
+  `POST /strategies/{id}/signals` copies the trade to every subscribed client.
+- Accounts default to `paper` mode. Real orders are refused unless
+  `LIVE_TRADING_ENABLED=true`. Set `CREDENTIAL_ENCRYPTION_KEY` to a Fernet key:
+  `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+- Install real broker SDKs with `pip install -r requirements-brokers.txt`, then run
+  `alembic upgrade head`.
+- The Angel One and Dhan adapters are not yet tested against real broker accounts.
+  Test with a tiny order before enabling live trading.
+
+### Zerodha daily login
+
+Zerodha cannot be logged in by the server alone. A client with a live Zerodha account
+clicks **Login to Zerodha** on the Brokers page, logs in on Zerodha's site, and is sent
+back to the frontend page `/user/zerodha-callback`, which finishes the login. The login
+lasts until early next morning, so each client repeats this every trading day. Until they
+do, that client's orders fail with "Zerodha login required". Set the redirect URL in the
+Kite Connect app to `https://<your-frontend>/user/zerodha-callback`.
