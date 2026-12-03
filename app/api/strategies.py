@@ -57,12 +57,34 @@ def create_strategy(
     return strategy
 
 
-@router.get("", response_model=list[StrategyResponse], summary="List active strategies")
+@router.get("", response_model=list[StrategyResponse], summary="List strategies")
 def list_strategies(
-    db: Session = Depends(get_db), _user: User = Depends(get_current_user)
+    include_inactive: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> list[Strategy]:
+    query = select(Strategy).order_by(Strategy.name)
+    # Only admins may see switched-off strategies; everyone else gets active ones.
+    if not (include_inactive and user.role_names & {"sub_admin", "super_admin"}):
+        query = query.where(Strategy.is_active.is_(True))
+    return list(db.scalars(query))
+
+
+@router.get(
+    "/subscriptions/mine",
+    response_model=list[SubscriptionResponse],
+    summary="List the strategies my broker accounts follow",
+)
+def my_subscriptions(
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> list[Subscription]:
     return list(
-        db.scalars(select(Strategy).where(Strategy.is_active.is_(True)).order_by(Strategy.name))
+        db.scalars(
+            select(Subscription)
+            .join(BrokerAccount, Subscription.broker_account_id == BrokerAccount.id)
+            .where(BrokerAccount.user_id == user.id, Subscription.is_active.is_(True))
+            .order_by(Subscription.created_at)
+        )
     )
 
 

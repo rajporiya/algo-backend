@@ -231,6 +231,34 @@ def test_a_user_cannot_use_someone_elses_broker_account() -> None:
     assert response.status_code == 404
 
 
+def test_only_admins_can_list_switched_off_strategies() -> None:
+    admin = make_user("admin@example.com", admin=True)
+    normal = make_user("client@example.com")
+    strategy_id = make_strategy(admin)
+    client.patch(f"/strategies/{strategy_id}", json={"is_active": False}, headers=admin)
+
+    assert client.get("/strategies?include_inactive=true", headers=normal).json() == []
+    assert client.get("/strategies", headers=admin).json() == []
+    assert len(client.get("/strategies?include_inactive=true", headers=admin).json()) == 1
+
+
+def test_my_subscriptions_lists_only_my_own() -> None:
+    admin = make_user("admin@example.com", admin=True)
+    strategy_id = make_strategy(admin)
+    mine = make_user("mine@example.com")
+    other = make_user("other@example.com")
+    for headers, code in ((mine, "M1"), (other, "O1")):
+        client.post(
+            f"/strategies/{strategy_id}/subscriptions",
+            json={"broker_account_id": connect_paper_account(headers, code)},
+            headers=headers,
+        )
+
+    response = client.get("/strategies/subscriptions/mine", headers=mine)
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
 def test_missing_live_credentials_are_rejected() -> None:
     headers = make_user("client@example.com")
     response = client.post(
