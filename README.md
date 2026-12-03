@@ -98,3 +98,12 @@ sandbox testing and reconciliation controls are completed.
   `alembic upgrade head`.
 - The Angel One and Dhan adapters are not yet tested against real broker accounts.
   Test with a tiny order before enabling live trading.
+
+### Zerodha daily login
+
+Zerodha cannot be logged in by the server alone. A client with a live Zerodha account
+clicks **Login to Zerodha** on the Brokers page, logs in on Zerodha's site, and is sent
+back to the frontend page `/user/zerodha-callback`, which finishes the login. The login
+lasts until early next morning, so each client repeats this every trading day. Until they
+do, that client's orders fail with "Zerodha login required". Set the redirect URL in the
+Kite Connect app to `https://<your-frontend>/user/zerodha-callback`.

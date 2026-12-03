@@ -2,11 +2,13 @@ from app.brokers.angel_one import AngelOneBroker
 from app.brokers.base import BaseBroker, BrokerError
 from app.brokers.dhan import DhanBroker
 from app.brokers.paper import PaperBroker
+from app.brokers.zerodha import ZerodhaBroker
 
 # To add a broker: write an adapter that subclasses BaseBroker and list it here.
 BROKERS: dict[str, type[BaseBroker]] = {
     AngelOneBroker.name: AngelOneBroker,
     DhanBroker.name: DhanBroker,
+    ZerodhaBroker.name: ZerodhaBroker,
 }
 
 

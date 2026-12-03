@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.brokers.base import BrokerError
 from app.brokers.registry import BROKERS, create_broker, get_broker_class
+from app.brokers.zerodha import ZerodhaBroker, login_url, next_token_expiry
 from app.core.crypto import CredentialCryptoError, decrypt_credentials, encrypt_credentials
 from app.core.database import get_db
 from app.models.broker import BrokerAccount
@@ -18,6 +19,8 @@ from app.schemas.broker import (
     BrokerAccountResponse,
     BrokerInfo,
     BrokerTestResponse,
+    LoginUrlResponse,
+    SessionRequest,
 )
 from app.schemas.common import ERROR_RESPONSES
 
@@ -148,3 +151,72 @@ def test_login(
     account.last_login_at = datetime.now(timezone.utc)
     db.commit()
     return BrokerTestResponse(ok=True, message="Login successful")
+
+
+def _own_zerodha_account(db: Session, user: User, account_id: uuid.UUID) -> BrokerAccount:
+    account = _own_account(db, user, account_id)
+    if account.broker != ZerodhaBroker.name or account.mode != "live":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only live Zerodha accounts use this login",
+        )
+    return account
+
+
+@router.get(
+    "/accounts/{account_id}/zerodha/login-url",
+    response_model=LoginUrlResponse,
+    responses=ERROR_RESPONSES,
+    summary="Where to send the client for today's Zerodha login",
+)
+def zerodha_login_url(
+    account_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> LoginUrlResponse:
+    account = _own_zerodha_account(db, user, account_id)
+    try:
+        credentials = decrypt_credentials(account.encrypted_credentials)
+    except CredentialCryptoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Broker credential storage is not configured",
+        ) from exc
+    return LoginUrlResponse(url=login_url(credentials["api_key"]))
+
+
+@router.post(
+    "/accounts/{account_id}/zerodha/session",
+    response_model=BrokerAccountResponse,
+    responses=ERROR_RESPONSES,
+    summary="Finish today's Zerodha login with the token from the redirect",
+    description=(
+        "Zerodha redirects the client back with a one-time request_token. "
+        "Send it here to get today's access token, which is stored encrypted."
+    ),
+)
+def zerodha_session(
+    account_id: uuid.UUID,
+    payload: SessionRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> BrokerAccount:
+    account = _own_zerodha_account(db, user, account_id)
+    try:
+        credentials = decrypt_credentials(account.encrypted_credentials)
+        broker = ZerodhaBroker(credentials)
+        credentials["access_token"] = broker.exchange_request_token(payload.request_token)
+        account.encrypted_credentials = encrypt_credentials(credentials)
+    except BrokerError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except CredentialCryptoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Broker credential storage is not configured",
+        ) from exc
+
+    now = datetime.now(timezone.utc)
+    account.last_login_at = now
+    account.token_expires_at = next_token_expiry(now)
+    db.commit()
+    return account

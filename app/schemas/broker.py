@@ -29,11 +29,21 @@ class BrokerAccountResponse(BaseModel):
     mode: str
     status: str
     last_login_at: datetime | None
+    token_expires_at: datetime | None
+    login_required: bool
 
 
 class BrokerTestResponse(BaseModel):
     ok: bool
     message: str
+
+
+class LoginUrlResponse(BaseModel):
+    url: str
+
+
+class SessionRequest(BaseModel):
+    request_token: str = Field(min_length=1, max_length=200)
 
 
 class StrategyCreate(BaseModel):

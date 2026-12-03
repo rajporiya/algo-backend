@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -38,10 +38,26 @@ class BrokerAccount(TimestampMixin, Base):
     encrypted_credentials: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="connected", nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Brokers whose daily login is done by the client (Zerodha) fill this in after each login.
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("user_id", "broker", "client_code", name="uq_broker_client"),
     )
+
+    @property
+    def login_required(self) -> bool:
+        """True when the client must log in again before this account can trade."""
+        if self.broker != "zerodha" or self.mode != "live":
+            return False
+        expiry = self.token_expires_at
+        if expiry is None:
+            return True
+        if expiry.tzinfo is None:  # some databases hand back naive datetimes
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return expiry <= datetime.now(timezone.utc)
 
 
 class Strategy(TimestampMixin, Base):

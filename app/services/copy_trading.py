@@ -110,6 +110,10 @@ def dispatch_signal(
         if account.mode == "live" and not live_allowed:
             order.status, order.error = "failed", "Live trading is disabled"
             continue
+        if account.login_required:
+            order.status = "failed"
+            order.error = "Zerodha login required: the client must log in today"
+            continue
         try:
             broker = create_broker(
                 account.broker, decrypt_credentials(account.encrypted_credentials), account.mode

@@ -267,3 +267,137 @@ def test_missing_live_credentials_are_rejected() -> None:
         headers=headers,
     )
     assert response.status_code == 422
+
+
+# --- Zerodha daily login -------------------------------------------------------------
+
+
+class FakeKite:
+    """Stands in for the real Zerodha SDK so no network call is made."""
+
+    placed: list[dict] = []
+
+    def generate_session(self, request_token, api_secret):
+        assert request_token == "tok123" and api_secret == "secret"
+        return {"access_token": "access-today"}
+
+    def set_access_token(self, token):
+        assert token == "access-today"
+
+    def profile(self):
+        return {"user_id": "AB1234"}
+
+    def place_order(self, **params):
+        FakeKite.placed.append(params)
+        return "Z-ORDER-1"
+
+
+def make_zerodha_account(headers: dict[str, str]) -> str:
+    response = client.post(
+        "/brokers/accounts",
+        json={
+            "broker": "zerodha",
+            "client_code": "AB1234",
+            "mode": "live",
+            "credentials": {"api_key": "key", "api_secret": "secret"},
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["login_required"] is True
+    return response.json()["id"]
+
+
+def test_next_token_expiry_is_the_coming_6am_ist() -> None:
+    from datetime import datetime, timezone
+
+    from app.brokers.zerodha import next_token_expiry
+
+    # 10:00 IST on 2 Dec -> expires 06:00 IST on 3 Dec (= 00:30 UTC)
+    assert next_token_expiry(datetime(2026, 12, 2, 4, 30, tzinfo=timezone.utc)) == datetime(
+        2026, 12, 3, 0, 30, tzinfo=timezone.utc
+    )
+    # 03:00 IST on 3 Dec -> still expires at 06:00 IST the same day
+    assert next_token_expiry(datetime(2026, 12, 2, 21, 30, tzinfo=timezone.utc)) == datetime(
+        2026, 12, 3, 0, 30, tzinfo=timezone.utc
+    )
+
+
+def test_zerodha_login_url_and_daily_session(monkeypatch) -> None:
+    from app.brokers.zerodha import ZerodhaBroker
+
+    monkeypatch.setattr(ZerodhaBroker, "_create_client", lambda self: FakeKite())
+    headers = make_user("client@example.com")
+    account_id = make_zerodha_account(headers)
+
+    url = client.get(f"/brokers/accounts/{account_id}/zerodha/login-url", headers=headers)
+    assert url.status_code == 200
+    assert url.json()["url"].startswith("https://kite.zerodha.com/connect/login?")
+    assert "api_key=key" in url.json()["url"]
+
+    session = client.post(
+        f"/brokers/accounts/{account_id}/zerodha/session",
+        json={"request_token": "tok123"},
+        headers=headers,
+    )
+    assert session.status_code == 200, session.text
+    assert session.json()["login_required"] is False
+    assert session.json()["token_expires_at"] is not None
+    assert "access-today" not in session.text
+
+
+def test_zerodha_order_fails_before_login_and_works_after(monkeypatch) -> None:
+    from app.brokers.zerodha import ZerodhaBroker
+
+    monkeypatch.setattr(ZerodhaBroker, "_create_client", lambda self: FakeKite())
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        admin = make_user("admin@example.com", admin=True)
+        strategy_id = make_strategy(admin)
+        headers = make_user("client@example.com")
+        account_id = make_zerodha_account(headers)
+        client.post(
+            f"/strategies/{strategy_id}/subscriptions",
+            json={"broker_account_id": account_id},
+            headers=headers,
+        )
+        FakeKite.placed.clear()
+
+        before = client.post(f"/strategies/{strategy_id}/signals", json=SIGNAL, headers=admin)
+        assert before.json()["orders"][0]["status"] == "failed"
+        assert "login required" in before.json()["orders"][0]["error"]
+        assert FakeKite.placed == []
+
+        client.post(
+            f"/brokers/accounts/{account_id}/zerodha/session",
+            json={"request_token": "tok123"},
+            headers=headers,
+        )
+        after = client.post(
+            f"/strategies/{strategy_id}/signals",
+            json={**SIGNAL, "idempotency_key": "sig-2"},
+            headers=admin,
+        )
+        order = after.json()["orders"][0]
+        assert order["status"] == "placed" and order["broker_order_id"] == "Z-ORDER-1"
+        assert FakeKite.placed[0]["product"] == "MIS"
+        assert FakeKite.placed[0]["transaction_type"] == "BUY"
+    finally:
+        monkeypatch.delenv("LIVE_TRADING_ENABLED")
+        get_settings.cache_clear()
+
+
+def test_zerodha_login_is_only_for_the_owner_and_live_zerodha_accounts() -> None:
+    owner = make_user("owner@example.com")
+    thief = make_user("thief@example.com")
+    account_id = make_zerodha_account(owner)
+
+    url = f"/brokers/accounts/{account_id}/zerodha/login-url"
+    assert client.get(url, headers=thief).status_code == 404
+
+    paper_id = connect_paper_account(owner, "P1")
+    paper_url = f"/brokers/accounts/{paper_id}/zerodha/login-url"
+    assert client.get(paper_url, headers=owner).status_code == 400
