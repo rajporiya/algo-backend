@@ -16,6 +16,12 @@ os.environ.setdefault(
 )
 
 
+os.environ.setdefault(
+    "CREDENTIAL_ENCRYPTION_KEY",
+    "mebJT5K7KNqPWO2XAez2zMuJkliiNNLXQnu0M68meMg=",
+)
+
+
 def pytest_sessionfinish(session, exitstatus) -> None:
     from app.core.database import engine
 

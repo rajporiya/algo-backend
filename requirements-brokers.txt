@@ -1,0 +1,5 @@
+# Optional broker SDKs. Install only the brokers you use:
+#   pip install -r requirements-brokers.txt
+smartapi-python
+pyotp
+dhanhq
