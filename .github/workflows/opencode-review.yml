@@ -1,0 +1,83 @@
+name: OpenCode PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli
+
+      - name: Run OpenCode review
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git diff --no-ext-diff --find-renames "$PR_BASE_SHA...$PR_HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+          cat > "$RUNNER_TEMP/opencode-prompt.txt" <<'PROMPT'
+          Review the pull request diff at __DIFF_PATH__ and inspect the changed files for context.
+          This is a FastAPI, SQLAlchemy, Alembic, and JWT authentication backend.
+          Check for definite correctness bugs, security vulnerabilities, authorization gaps,
+          database or migration problems, regressions, and important missing tests.
+          Do not report style preferences, speculation, or issues that were not introduced by this PR.
+          Do not modify files, create commits, or run the test suite.
+
+          Return only raw JSON with this exact shape, without Markdown code fences or extra text:
+          {
+            "summary": "One-sentence overall summary",
+            "findings": [
+              {
+                "severity": "critical | high | medium | low",
+                "title": "Short issue title",
+                "path": "repository-relative/file.py",
+                "line": 123,
+                "body": "Explain the impact and a concrete fix. Include a suggestion code block when useful."
+              }
+            ]
+          }
+
+          Use a new-version line number that appears in the diff for every finding.
+          Report at most 20 findings, ordered by severity. If there are no actionable issues,
+          return {"summary":"No actionable issues found.","findings":[]}.
+          PROMPT
+          sed -i "s|__DIFF_PATH__|$RUNNER_TEMP/pr.diff|" "$RUNNER_TEMP/opencode-prompt.txt"
+          opencode run --standalone --archived --agent plan --format json \
+            --model opencode-go/kimi-k3 "$(cat "$RUNNER_TEMP/opencode-prompt.txt")" \
+            > "$RUNNER_TEMP/opencode-review.ndjson"
+
+      - name: Publish inline review and set check result
+        uses: actions/github-script@v7
+        env:
+          REVIEW_OUTPUT: ${{ runner.temp }}/opencode-review.ndjson
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const publishReview = require(process.env.GITHUB_WORKSPACE + "/.github/scripts/opencode-review.cjs");
+            await publishReview({ github, context, core });
