@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     argon2_memory_cost: int = 65536
     argon2_parallelism: int = 4
     credential_encryption_key: str = ""
+    # Real broker orders are refused unless this is explicitly turned on.
+    live_trading_enabled: bool = False
     cors_origins: str = "http://localhost:3000"
     log_level: str = "INFO"
 
