@@ -24,7 +24,7 @@ def upgrade() -> None:
             sa.text(
                 """
                 INSERT INTO roles (id, name, created_at, updated_at)
-                VALUES (:id, :name, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                VALUES (CAST(:id AS UUID), :name, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 ON CONFLICT (name) DO NOTHING
                 """
             ).bindparams(id=role_id, name=role_name)
